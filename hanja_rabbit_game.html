@@ -1,0 +1,388 @@
+
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>토끼의 한자 여행 — 웹 버전</title>
+<style>
+  :root{--size:clamp(320px,1vw+360px,1100px);--dot:36px}
+  body{font-family:Apple SD Gothic Neo,Malgun Gothic,Arial,Helvetica,sans-serif;
+       display:flex;align-items:center;justify-content:center;height:100vh;margin:0;
+       background:#f0f7fb;color:#123;}
+  .wrap{width:var(--size);max-width:98vw;border-radius:16px;box-shadow:0 8px 30px rgba(12,30,50,.15);
+        background:linear-gradient(180deg,#fff 0%, #eef8ff 100%);padding:18px;box-sizing:border-box}
+  header{display:flex;gap:12px;align-items:center;margin-bottom:8px}
+  h1{font-size:1.2rem;margin:0}
+  .controls{margin-left:auto;display:flex;gap:8px;align-items:center}
+  button{background:#2b8cff;color:white;border:0;padding:8px 12px;border-radius:8px;cursor:pointer;font-weight:600}
+  button.ghost{background:transparent;color:#2b8cff;border:1px solid rgba(43,140,255,.15)}
+  .board{position:relative;height:calc(var(--size) * .6);background:
+    radial-gradient(circle at 10% 20%, rgba(255,255,255,.4), transparent 10%),
+    linear-gradient(135deg,#dff7e6 0,#eaf7ff 100%);
+    border-radius:12px;padding:18px;box-sizing:border-box;overflow:hidden;border:2px solid rgba(0,0,0,.03)}
+  /* simple path of dots */
+  .path{position:absolute;inset:18px;display:block}
+  .dot{position:absolute;width:var(--dot);height:var(--dot);border-radius:50%;
+       display:flex;align-items:center;justify-content:center;font-weight:700;
+       background:linear-gradient(180deg,#fff,#f1f7ff);box-shadow:0 4px 8px rgba(12,30,80,.08);border:2px solid rgba(0,0,0,.05)}
+  .dot.num{font-size:12px;color:#234}
+  .start{left:6%;top:50%;transform:translate(-50%,-50%);background:#fff7cc}
+  .exit{right:6%;top:50%;transform:translate(50%,-50%);background:#e6ffe9}
+  /* rabbit */
+  .rabbit{position:absolute;width:56px;height:56px;border-radius:50%;background:#fff;display:flex;
+          align-items:center;justify-content:center;transform:translate(-50%,-50%);font-size:28px;
+          transition:transform .45s cubic-bezier(.22,.9,.36,1),left .45s,top .45s}
+  .rabbit .face{display:block;transform:translateY(-2px)}
+  .popup{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);min-width:300px;
+         max-width:90%;background:linear-gradient(180deg,#fff,#f8fbff);border-radius:12px;padding:16px;
+         box-shadow:0 18px 40px rgba(10,30,60,.18);z-index:80}
+  .hidden{display:none}
+  .question h2{font-size:20px;margin:4px 0 8px}
+  .choices{display:flex;flex-direction:column;gap:8px}
+  .choice{background:#fff;border:2px solid rgba(15,40,100,.06);padding:10px;border-radius:10px;cursor:pointer;
+         display:flex;justify-content:space-between;align-items:center;font-weight:700}
+  .choice:hover{transform:translateY(-3px);box-shadow:0 8px 18px rgba(12,30,80,.06)}
+  .status{margin-top:10px;display:flex;gap:8px;align-items:center;justify-content:space-between}
+  .progress{height:10px;background:rgba(0,0,0,.06);border-radius:8px;flex:1;margin-left:8px;margin-right:8px;overflow:hidden}
+  .bar{height:100%;background:linear-gradient(90deg,#7bd389,#2b8cff);width:0%}
+  footer{margin-top:10px;display:flex;gap:8px;align-items:center;justify-content:space-between}
+  .small{font-size:12px;color:#456}
+  .shareLink{word-break:break-all;background:#fff;padding:8px;border-radius:8px;border:1px dashed rgba(0,0,0,.06)}
+  /* responsive for small screens */
+  @media (max-width:520px){ .rabbit{width:44px;height:44px;font-size:22px} }
+</style>
+</head>
+<body>
+<div class="wrap" role="application">
+  <header><h1>토끼의 한자 여행</h1>
+    <div class="controls">
+      <div class="small">진행: <span id="progressTxt">0/30</span></div>
+      <button id="restart">처음부터</button>
+      <button id="getLink" class="ghost">공유용 HTML 데이터 URL 만들기</button>
+    </div>
+  </header>
+
+  <div class="board" id="board" aria-label="게임판">
+    <div class="path" id="path"></div>
+    <div id="rabbit" class="rabbit" aria-hidden="false" title="토끼"><span class="face">🐰</span></div>
+  </div>
+
+  <footer>
+    <div class="small">모든 문제를 맞춰 출구에 도달하세요.</div>
+    <div style="display:flex;gap:8px;align-items:center;flex:1;justify-content:flex-end">
+      <div class="small">공유용 링크 (복사해서 친구에게 붙여넣기):</div>
+      <div class="shareLink" id="shareLink">(아래 버튼으로 생성)</div>
+    </div>
+  </footer>
+</div>
+
+<!-- 질문 팝업 -->
+<div id="popup" class="popup hidden" role="dialog" aria-modal="true" aria-labelledby="qtitle">
+  <div class="question">
+    <h2 id="qtitle">한자가 여기 표시됩니다</h2>
+    <div class="choices" id="choices"></div>
+    <div class="status">
+      <div class="small" id="hint">힌트: 뜻과 음을 고르세요.</div>
+      <div style="display:flex;align-items:center;gap:8px">
+        <div class="small">진행 <span id="progressSmall">0/30</span></div>
+        <div class="progress" aria-hidden="true"><div class="bar" id="bar"></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// --- game data ---
+const HANJA = [
+  {ch:'一', mean:'하나', read:'일'},
+  {ch:'二', mean:'둘', read:'이'},
+  {ch:'三', mean:'셋', read:'삼'},
+  {ch:'四', mean:'넷', read:'사'},
+  {ch:'五', mean:'다섯', read:'오'},
+  {ch:'六', mean:'여섯', read:'육'},
+  {ch:'七', mean:'일곱', read:'칠'},
+  {ch:'八', mean:'여덟', read:'팔'},
+  {ch:'九', mean:'아홉', read:'구'},
+  {ch:'十', mean:'열', read:'십'},
+  {ch:'日', mean:'해', read:'일'},
+  {ch:'月', mean:'달', read:'월'},
+  {ch:'火', mean:'불', read:'화'},
+  {ch:'水', mean:'물', read:'수'},
+  {ch:'木', mean:'나무', read:'목'},
+  {ch:'金', mean:'쇠', read:'금'},
+  {ch:'土', mean:'흙', read:'토'},
+  {ch:'父', mean:'아비', read:'부'},
+  {ch:'母', mean:'어미', read:'모'},
+  {ch:'兄', mean:'형', read:'형'},
+  {ch:'弟', mean:'아우', read:'제'},
+  {ch:'人', mean:'사람', read:'인'},
+  {ch:'男', mean:'사내', read:'남'},
+  {ch:'女', mean:'여자', read:'녀'},
+  {ch:'子', mean:'아들', read:'자'},
+  {ch:'東', mean:'동녘', read:'동'},
+  {ch:'西', mean:'서녘', read:'서'},
+  {ch:'南', mean:'남녘', read:'남'},
+  {ch:'北', mean:'북녘', read:'북'},
+  {ch:'門', mean:'문', read:'문'}
+];
+
+let order = []; // will be shuffled indexes
+let currentIndex = -1; // 0..29 for questions
+let positions = []; // coordinates for dots (including start & exit)
+const board = document.getElementById('board');
+const pathEl = document.getElementById('path');
+const rabbit = document.getElementById('rabbit');
+const popup = document.getElementById('popup');
+const qtitle = document.getElementById('qtitle');
+const choicesEl = document.getElementById('choices');
+const progressTxt = document.getElementById('progressTxt');
+const progressSmall = document.getElementById('progressSmall');
+const bar = document.getElementById('bar');
+const shareLinkEl = document.getElementById('shareLink');
+const getLinkBtn = document.getElementById('getLink');
+const restartBtn = document.getElementById('restart');
+
+// small audio helper (WebAudio tones) - cute ding/dong/err sounds
+const AudioCtx = window.AudioContext || window.webkitAudioContext;
+const audioCtx = AudioCtx ? new AudioCtx() : null;
+function beep(freq=880, dur=0.12, type='sine', vol=0.08){
+  if(!audioCtx) return;
+  const o = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  o.type = type; o.frequency.value = freq;
+  g.gain.value = vol;
+  o.connect(g); g.connect(audioCtx.destination);
+  o.start(); o.stop(audioCtx.currentTime + dur);
+}
+
+// --- helper utilities ---
+function randRange(n){ return Math.floor(Math.random()*n) }
+function shuffle(a){ for(let i=a.length-1;i>0;i--){ const j=randRange(i+1); [a[i],a[j]]=[a[j],a[i]] } return a }
+function createPathDots(){
+  pathEl.innerHTML='';
+  positions = [];
+  const w = pathEl.clientWidth, h = pathEl.clientHeight;
+  // create a playful S-shaped path between left(start) and right(exit)
+  const margin = 50;
+  const start = {x: margin, y: h/2};
+  positions.push(start);
+  const total = 30;
+  for(let i=0;i<total;i++){
+    const t = i/(total-1);
+    // oscillating vertical sine pattern
+    const x = margin + t*(w - margin*2);
+    const y = h*0.25 + Math.sin(t*Math.PI*2 + 0.3)*h*0.22 + (i%2?20:-10);
+    positions.push({x,y});
+  }
+  const exit = {x: w - margin, y: h/2};
+  positions.push(exit);
+  // draw dots
+  for(let i=0;i<positions.length;i++){
+    const p = positions[i];
+    const d = document.createElement('div');
+    d.className = 'dot';
+    d.style.left = p.x + 'px';
+    d.style.top = p.y + 'px';
+    d.style.transform = 'translate(-50%,-50%)';
+    if(i===0){ d.classList.add('start'); d.innerHTML = '입구' }
+    else if(i===positions.length-1){ d.classList.add('exit'); d.innerHTML = '출구' }
+    else{ d.classList.add('num'); d.innerHTML = i }
+    pathEl.appendChild(d);
+  }
+  // place rabbit at start
+  moveRabbitTo(0,false);
+}
+
+function moveRabbitTo(dotIndex, animate=true){
+  // dotIndex 0..31 (0 start, 1..30 numbered, 31 exit? positions length is 32)
+  const p = positions[dotIndex];
+  if(!p) return;
+  rabbit.style.left = p.x + 'px';
+  rabbit.style.top = p.y + 'px';
+  if(!animate){
+    rabbit.style.transition='none';
+    requestAnimationFrame(()=> rabbit.style.transition='transform .45s cubic-bezier(.22,.9,.36,1),left .45s,top .45s');
+  }
+}
+
+// init board on load and resize
+function initBoard(){
+  createPathDots();
+}
+window.addEventListener('resize', initBoard);
+initBoard();
+
+// --- Game control ---
+function resetGame(){
+  // shuffle question order
+  order = shuffle(Array.from({length:HANJA.length},(_,i)=>i));
+  currentIndex = -1;
+  updateProgress();
+  moveRabbitTo(0,false);
+  hidePopup();
+  beep(660,0.08,'sine',0.06);
+}
+
+function updateProgress(){
+  const solved = Math.max(0,currentIndex+1);
+  progressTxt.textContent = solved + '/30';
+  progressSmall.textContent = solved + '/30';
+  bar.style.width = (solved/30*100)+'%';
+}
+
+function showPopupForQuestion(qIdx){
+  const data = HANJA[qIdx];
+  qtitle.innerHTML = `<span style="font-size:34px">${data.ch}</span><div style="font-size:13px;margin-top:6px">다음 중 뜻과 음이 올바른 것은?</div>`;
+  choicesEl.innerHTML='';
+  // build 3 choices: one correct, two distractors (random other meanings/reads)
+  const correct = {mean: data.mean, read: data.read, correct:true};
+  const distractors = [];
+  while(distractors.length<2){
+    const cand = HANJA[randRange(HANJA.length)];
+    if(cand.ch===data.ch) continue;
+    // mix mean and read sometimes to make tricky options
+    let m = cand.mean, r = cand.read;
+    if(Math.random()<0.4){
+      // swap read/mean from other
+      r = HANJA[randRange(HANJA.length)].read;
+    }
+    const txt = {mean:m, read:r, correct:false};
+    // ensure unique
+    if(!distractors.some(d=>d.mean===txt.mean && d.read===txt.read)){
+      distractors.push(txt);
+    }
+  }
+  const choices = shuffle([correct,...distractors]);
+  choices.forEach((c,i)=>{
+    const btn = document.createElement('button');
+    btn.className = 'choice';
+    btn.innerHTML = `<span>${String.fromCharCode(65+i)}. ${c.mean} — ${c.read}</span>`;
+    btn.onclick = ()=> handleChoice(c);
+    choicesEl.appendChild(btn);
+  });
+  // show
+  popup.classList.remove('hidden');
+  // focus first choice for accessibility
+  const firstBtn = choicesEl.querySelector('button');
+  if(firstBtn) firstBtn.focus();
+}
+
+function hidePopup(){ popup.classList.add('hidden') }
+
+function nextQuestion(){
+  currentIndex++;
+  updateProgress();
+  if(currentIndex >= 30){
+    // reached exit
+    moveRabbitTo(positions.length-1,true);
+    // celebration
+    setTimeout(()=> {
+      hidePopup();
+      showCongrats();
+    }, 350);
+    return;
+  }
+  // move rabbit to the next dot AFTER answering — but initially rabbit moves to 1 when first question answered.
+  // Show question for order[currentIndex]
+  const qIdx = order[currentIndex];
+  // present question
+  showPopupForQuestion(qIdx);
+}
+
+function handleChoice(choice){
+  if(choice.correct){
+    // correct sound and move rabbit one step
+    beep(1200,0.10,'sine',0.09);
+    hidePopup();
+    // move rabbit from its current dot (currentIndex+0) to next (currentIndex+1)
+    const targetDot = Math.min(positions.length-1, currentIndex+1+1); // because currentIndex hasn't incremented earlier? simplify: we already increment after correct below
+    // increment and update then move
+    // Actually increment currentIndex after correct to reflect solved count
+    // but nextQuestion already increments then shows; here we'll just advance rabbit and then call nextQuestion to present next after small delay
+    moveRabbitTo(currentIndex+1+1); // currentIndex currently index of question being shown? Adjust: when showing question, currentIndex already incremented by nextQuestion. For first call flow we'll call startGame which calls nextQuestion->currentIndex=0 and show question for order[0]. When correct, we should move rabbit to dot 1 (positions[1]) which corresponds to currentIndex+1? Okay simpler: move to (currentIndex+1)
+    // Actually compute rabbitDot = Math.min(positions.length-1, currentIndex+1);
+    // Provide small visual delay then call nextQuestion to present next question
+    setTimeout(()=> {
+      // proceed to next question (will increment and show new)
+      nextQuestion();
+    }, 420);
+  } else {
+    // wrong: play error and keep popup open, allow retry
+    beep(220,0.18,'sawtooth',0.08);
+    // small shake animation
+    const el = choicesEl.querySelectorAll('button');
+    el.forEach(b=> b.style.transition='transform .07s');
+  }
+}
+
+// Start the game flow: show first question when user clicks start (or on load)
+function startGame(){
+  // prepare order and set currentIndex to -1 and then call nextQuestion which increments to 0 and shows
+  if(order.length===0) order = shuffle(Array.from({length:HANJA.length},(_,i)=>i));
+  currentIndex = -1;
+  nextQuestion();
+}
+
+// Show congratulations modal (reuse popup)
+function showCongrats(){
+  popup.classList.remove('hidden');
+  qtitle.innerHTML = `<div style="font-size:20px">🎉 축하합니다! 🎉</div><div style="margin-top:8px">토끼가 출구에 도달했어요.<br>30문제를 모두 맞추셨습니다.</div>`;
+  choicesEl.innerHTML = `<div style="display:flex;gap:8px;margin-top:12px"><button id="replay">다시하기</button><button id="end" class="choice">끝내기</button></div>`;
+  document.getElementById('replay').onclick = ()=>{ resetGame(); startGame(); };
+  document.getElementById('end').onclick = ()=>{ hidePopup(); };
+  beep(880,0.18,'triangle',0.12);
+}
+
+// UI wiring
+document.addEventListener('DOMContentLoaded',()=>{
+  resetGame();
+  // start automatically after a short delay to show rabbit appearance
+  setTimeout(()=> startGame(), 700);
+});
+restartBtn.onclick = ()=> { if(confirm('처음부터 다시 시작할까요?')) { resetGame(); startGame(); } };
+
+// Share link generation: create data URL base64 of this HTML (self-contained) for easy sharing
+getLinkBtn.onclick = async ()=> {
+  // get the HTML of this page (serialized)
+  const doctype = '<!doctype html>\\n';
+  const htmlEl = document.documentElement.cloneNode(true);
+  // remove blob link or share text to avoid recursion
+  // convert to string
+  const s = doctype + '<html>' + htmlEl.innerHTML + '</html>';
+  // However to make the exported HTML clean, we will supply the original source embedded here as a template string.
+  // Instead, fetch the original source via a hidden endpoint: use XMLHttpRequest to get current document's outerHTML.
+  const outer = document.documentElement.outerHTML;
+  const full = '<!doctype html>\\n' + outer;
+  // base64 encode
+  function utf8_to_b64(str){ return btoa(unescape(encodeURIComponent(str))); }
+  const b64 = utf8_to_b64(full);
+  const dataUrl = 'data:text/html;charset=utf-8;base64,' + b64;
+  // show shortened version to avoid enormous text on screen; provide copy button and a download link
+  shareLinkEl.textContent = dataUrl.slice(0,120) + '... (데이터 URL 길음)';
+  // also create a downloadable file
+  const blob = new Blob([full],{type:'text/html'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'hanja_rabbit_game.html'; a.textContent = '다운로드: hanja_rabbit_game.html';
+  shareLinkEl.innerHTML = '';
+  shareLinkEl.appendChild(a);
+  const copyBtn = document.createElement('button'); copyBtn.textContent='데이터 URL 복사';
+  copyBtn.style.marginLeft='8px'; copyBtn.onclick = ()=> { navigator.clipboard.writeText(dataUrl).then(()=>{ alert('데이터 URL이 복사되었습니다. 주소창에 붙여넣어 열거나 친구에게 붙여넣어 공유하세요.'); }); };
+  shareLinkEl.appendChild(copyBtn);
+  // Also show a small note for hosting options
+  const note = document.createElement('div'); note.className='small'; note.style.marginTop='6px';
+  note.textContent = '작동 방법: 다운로드한 파일을 친구에게 전달하거나 GitHub Pages/Netlify에 업로드하면 인터넷 주소(URL)로 공유 가능합니다.';
+  shareLinkEl.appendChild(note);
+};
+
+// Accessibility: allow Enter key for choices when focused
+choicesEl.addEventListener('keydown', (e)=>{
+  if(e.key==='Enter'){
+    const btn = document.activeElement;
+    if(btn && btn.classList.contains('choice')) btn.click();
+  }
+});
+</script>
+</body>
+</html>
